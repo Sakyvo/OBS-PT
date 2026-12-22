@@ -1,13 +1,13 @@
 #pragma once
 
-#include <QSlider>
 #include <QMouseEvent>
+#include "slider-ignorewheel.hpp"
 
-class BalanceSlider : public QSlider {
+class BalanceSlider : public SliderIgnoreScroll {
 	Q_OBJECT
 
 public:
-	inline BalanceSlider(QWidget *parent = 0) : QSlider(parent) {}
+	inline BalanceSlider(QWidget *parent = 0) : SliderIgnoreScroll(parent) {}
 
 signals:
 	void doubleClicked();

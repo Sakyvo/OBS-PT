@@ -794,6 +794,7 @@ EXPORT uint64_t obs_get_video_frame_time(void);
 EXPORT double obs_get_active_fps(void);
 EXPORT uint64_t obs_get_average_frame_time_ns(void);
 EXPORT uint64_t obs_get_frame_interval_ns(void);
+EXPORT uint64_t obs_get_current_frame_interval_ns(void);
 
 EXPORT uint32_t obs_get_total_frames(void);
 EXPORT uint32_t obs_get_lagged_frames(void);
@@ -898,6 +899,8 @@ EXPORT void obs_display_remove_draw_callback(
 
 EXPORT void obs_display_set_enabled(obs_display_t *display, bool enable);
 EXPORT bool obs_display_enabled(obs_display_t *display);
+EXPORT void obs_display_set_preview_demand(obs_display_t *display, bool visible,
+						 uint64_t interval_ns);
 
 EXPORT void obs_display_set_background_color(obs_display_t *display,
 					     uint32_t color);

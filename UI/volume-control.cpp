@@ -646,7 +646,7 @@ void VolumeMeter::mousePressEvent(QMouseEvent *event)
 
 void VolumeMeter::wheelEvent(QWheelEvent *event)
 {
-	QApplication::sendEvent(focusProxy(), event);
+	event->ignore();
 }
 
 VolumeMeter::VolumeMeter(QWidget *parent, obs_volmeter_t *obs_volmeter,

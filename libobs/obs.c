@@ -2249,6 +2249,11 @@ uint64_t obs_get_frame_interval_ns(void)
 	return obs->video.video_frame_interval_ns;
 }
 
+uint64_t obs_get_current_frame_interval_ns(void)
+{
+	return obs_video_get_cadence_interval();
+}
+
 enum obs_obj_type obs_obj_get_type(void *obj)
 {
 	struct obs_context_data *context = obj;
@@ -2398,6 +2403,7 @@ void start_raw_video(video_t *v, const struct video_scale_info *conversion,
 		     void *param)
 {
 	struct obs_core_video *video = &obs->video;
+	obs_video_output_demand_start();
 	os_atomic_inc_long(&video->raw_active);
 	video_output_connect(v, conversion, callback, param);
 }
@@ -2409,6 +2415,7 @@ void stop_raw_video(video_t *v,
 	struct obs_core_video *video = &obs->video;
 	os_atomic_dec_long(&video->raw_active);
 	video_output_disconnect(v, callback, param);
+	obs_video_output_demand_stop();
 }
 
 void obs_add_raw_video_callback(const struct video_scale_info *conversion,
@@ -2490,6 +2497,7 @@ bool start_gpu_encode(obs_encoder_t *encoder)
 	obs_leave_graphics();
 
 	if (success) {
+		obs_video_output_demand_start();
 		os_atomic_inc_long(&video->gpu_encoder_active);
 		video_output_inc_texture_encoders(video->video);
 	}
@@ -2504,6 +2512,7 @@ void stop_gpu_encode(obs_encoder_t *encoder)
 
 	os_atomic_dec_long(&video->gpu_encoder_active);
 	video_output_dec_texture_encoders(video->video);
+	obs_video_output_demand_stop();
 
 	pthread_mutex_lock(&video->gpu_encoder_mutex);
 	da_erase_item(video->gpu_encoders, &encoder);

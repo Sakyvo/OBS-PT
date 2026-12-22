@@ -12,6 +12,7 @@ if(UNIX AND NOT APPLE)
 endif()
 
 include_directories(SYSTEM "${CMAKE_SOURCE_DIR}/deps/obs-scripting")
+include_directories("${CMAKE_SOURCE_DIR}/UI")
 
 configure_file(
 	"${CMAKE_CURRENT_SOURCE_DIR}/frontend-tools-config.h.in"

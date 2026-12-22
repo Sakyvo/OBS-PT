@@ -1238,6 +1238,8 @@ QToolTip {
 	border: 1px solid palette(mid);
 	background-color: palette(window);
 	color: rgb(240, 98, 146); /* Pink (Secondary) */
+	max-width: 380px;
+	padding: 6px 8px;
 }
 
 /* About dialog */

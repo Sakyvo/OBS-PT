@@ -2,6 +2,7 @@
 #include <QUrl>
 
 #include "window-basic-settings.hpp"
+#include "combobox-ignorewheel.hpp"
 #include "obs-frontend-api.h"
 #include "obs-app.hpp"
 #include "window-basic-main.hpp"
@@ -732,7 +733,7 @@ void OBSBasicSettings::UpdateVodTrackSetting()
 	simpleVodTrack = new QCheckBox(QTStr("AudioRouting.VodTrack"), this);
 	simpleVodTrack->setChecked(vodTrackEnabled);
 	simpleVodTrack->setMinimumWidth(170);
-	simpleVodTrackSelector = new QComboBox(this);
+	simpleVodTrackSelector = new SettingsComboBox(this);
 	for (int track = OBSPTAudioRoutingModel::FirstEditorTrack;
 	     track <= OBSPTAudioRoutingModel::LastEditorTrack; ++track) {
 		simpleVodTrackSelector->addItem(
@@ -767,7 +768,7 @@ void OBSBasicSettings::UpdateVodTrackSetting()
 	 * minimum (see label_28). Match that minimum so the selector below
 	 * starts at the same x and grows to the same width as 速率控制 etc. */
 	vodTrackCheckbox->setMinimumWidth(170);
-	vodTrackSelector = new QComboBox(this);
+	vodTrackSelector = new SettingsComboBox(this);
 	for (int track = OBSPTAudioRoutingModel::FirstEditorTrack;
 	     track <= OBSPTAudioRoutingModel::LastEditorTrack; ++track) {
 		vodTrackSelector->addItem(

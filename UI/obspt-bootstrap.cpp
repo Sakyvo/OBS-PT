@@ -164,6 +164,7 @@ static int g_bootstrap_version_prev = 0;
 /* Issue 075 (ADR 0009): the installer records whether this tree came from an
  * older product version; the application performs the replacement once. */
 static bool g_installer_migration_needed = false;
+static bool g_video_color_migration_needed = false;
 
 /* Issue 075: replace the user's dock layout with the packaged default.
  *
@@ -356,6 +357,10 @@ void prepare_obspt_global_config(config_t *global_config)
 		global_config, "OBSPT", "InstallerMigrationVersion");
 	g_installer_migration_needed = obspt_installer_migration_needed(
 		installer_migration_version);
+	int video_color_migration_version = (int)config_get_int(
+		global_config, "OBSPT", "VideoColorMigrationVersion");
+	g_video_color_migration_needed = obspt_video_color_migration_needed(
+		video_color_migration_version);
 
 	g_late_bootstrap_needed = needs_repair;
 	g_show_first_run_dialog = !first_run_completed;
@@ -424,7 +429,9 @@ static void apply_monitor_video_to_profile(const char *profile_name)
 	config_set_uint(cfg, "Video", "BaseCY", cy);
 	config_set_uint(cfg, "Video", "OutputCX", cx);
 	config_set_uint(cfg, "Video", "OutputCY", cy);
-	config_set_uint(cfg, "Video", "FPSType", 2);
+	config_set_uint(cfg, "Video", "FPSType", 0);
+	config_set_string(cfg, "Video", "FPSCommon", "480");
+	config_set_uint(cfg, "Video", "FPSInt", 480);
 	config_set_uint(cfg, "Video", "FPSNum", 480);
 	config_set_uint(cfg, "Video", "FPSDen", 1);
 	config_save_safe(cfg, "tmp", nullptr);
@@ -857,13 +864,86 @@ void mark_first_run_completed(void)
 	config_close(cfg);
 }
 
+static bool migrate_video_colors(config_t *active_config)
+{
+	char profiles_path[512];
+	if (GetConfigPath(profiles_path, sizeof(profiles_path),
+			  "obs-studio/basic/profiles/*/basic.ini") <= 0)
+		return false;
+
+	os_glob_t *profiles = nullptr;
+	if (os_glob(profiles_path, 0, &profiles) != 0 || !profiles)
+		return false;
+
+	bool migrated = profiles->gl_pathc > 0;
+	const char *active_profile_dir = config_get_string(
+		GetGlobalConfig(), "Basic", "ProfileDir");
+	char active_suffix[512];
+	snprintf(active_suffix, sizeof(active_suffix), "/%s/basic.ini",
+		 active_profile_dir ? active_profile_dir : "");
+
+	for (size_t i = 0; i < profiles->gl_pathc; ++i) {
+		if (profiles->gl_pathv[i].directory)
+			continue;
+		config_t *profile = nullptr;
+		if (config_open(&profile, profiles->gl_pathv[i].path,
+				CONFIG_OPEN_EXISTING) != CONFIG_SUCCESS) {
+			migrated = false;
+			continue;
+		}
+		config_set_string(profile, "Video", "ColorSpace", "sRGB");
+		config_set_string(profile, "Video", "ColorRange", "Full");
+		if (config_save_safe(profile, "tmp", nullptr) != CONFIG_SUCCESS)
+			migrated = false;
+
+		size_t path_length = strlen(profiles->gl_pathv[i].path);
+		size_t suffix_length = strlen(active_suffix);
+		if (active_config && suffix_length <= path_length &&
+		    strcmp(profiles->gl_pathv[i].path + path_length - suffix_length,
+			   active_suffix) == 0) {
+			config_set_string(active_config, "Video", "ColorSpace", "sRGB");
+			config_set_string(active_config, "Video", "ColorRange", "Full");
+			if (config_save_safe(active_config, "tmp", nullptr) !=
+			    CONFIG_SUCCESS)
+				migrated = false;
+		}
+		config_close(profile);
+	}
+	os_globfree(profiles);
+
+	if (migrated) {
+		config_t *global_config = GetGlobalConfig();
+		config_set_int(global_config, "OBSPT", "VideoColorMigrationVersion",
+			       OBSPT_VIDEO_COLOR_MIGRATION_VERSION);
+		if (config_save_safe(global_config, "tmp", nullptr) ==
+		    CONFIG_SUCCESS) {
+			blog(LOG_INFO,
+			     "[OBS-PT] migrated all profile video color defaults");
+			return true;
+		}
+	}
+
+	blog(LOG_WARNING,
+	     "[OBS-PT] profile video color migration remains pending");
+	return false;
+}
+
 bool run_first_run_bootstrap_if_needed(const char *active_profile_name,
 				       config_t *active_config,
 				       bool *out_is_software)
 {
 	bool first_run = is_first_run();
+	if (g_video_color_migration_needed && !first_run &&
+	    !g_late_bootstrap_needed && !g_installer_migration_needed) {
+		g_video_color_migration_needed =
+			!migrate_video_colors(active_config);
+		if (out_is_software)
+			*out_is_software = false;
+		return false;
+	}
 	if (!first_run && !g_late_bootstrap_needed &&
-	    !g_installer_migration_needed) {
+	    !g_installer_migration_needed &&
+	    !g_video_color_migration_needed) {
 		if (out_is_software)
 			*out_is_software = false;
 		return false;
@@ -929,6 +1009,10 @@ bool run_first_run_bootstrap_if_needed(const char *active_profile_name,
 		}
 		g_installer_migration_needed = false;
 	}
+
+	if (g_video_color_migration_needed)
+		g_video_color_migration_needed =
+			!migrate_video_colors(active_config);
 
 	g_late_bootstrap_needed = false;
 	g_show_first_run_dialog = false;

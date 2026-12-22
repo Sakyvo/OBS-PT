@@ -18,7 +18,7 @@ struct client_capture {
     HWND endpoint = nullptr;
     cbz_capture_packet *packet = nullptr;
     gs_texture_t *slots[CBZ_CAPTURE_SLOTS] = {}, *frame = nullptr;
-    uint64_t session_id = 0, consumer_started = 0, last_pulse = 0, last_frame = 0, sequence = 0;
+    uint64_t session_id = 0, consumer_started = 0, last_pulse = 0, last_frame = 0, sequence = 0, interval = 0;
     uint32_t generation = 0;
     bool session_open = false, frame_valid = false;
     const char *reason = "ClientCapture.Waiting";
@@ -145,6 +145,7 @@ client_capture *client_capture_open(uint32_t pid, uint64_t interval, const char 
     }
     if (result != CBZ_CAPTURE_WAITING) { *reason = status_reason(uint32_t(result)); return fail(); }
     c->session_open = true;
+    c->interval = interval;
     c->last_pulse = c->last_frame = os_gettime_ns();
     *reason = "ClientCapture.Waiting";
     return c;
@@ -157,11 +158,13 @@ client_capture_result client_capture_tick(client_capture *c, uint64_t interval, 
     if (WaitForSingleObject(c->process, 0) != WAIT_TIMEOUT || !IsWindow(c->endpoint)) {
         c->reason = "ClientCapture.SessionLost"; return CLIENT_CAPTURE_LOST;
     }
-    if (now - c->last_pulse >= 500000000ull) {
+    const bool interval_changed = interval != c->interval;
+    if (interval_changed || now - c->last_pulse >= 500000000ull) {
         InterlockedExchange64(reinterpret_cast<volatile LONG64 *>(&c->packet->interval_ns), interval);
         if (!PostMessageW(c->endpoint, CBZ_CAPTURE_PULSE, GetCurrentProcessId(), LPARAM(c->session_id))) {
             c->reason = "ClientCapture.SessionLost"; return CLIENT_CAPTURE_LOST;
         }
+        c->interval = interval;
         c->last_pulse = now;
     }
     auto &p = *c->packet;

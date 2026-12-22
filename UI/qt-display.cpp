@@ -5,6 +5,7 @@
 #include <QScreen>
 #include <QResizeEvent>
 #include <QShowEvent>
+#include <QWindowStateChangeEvent>
 
 #include <obs-config.h>
 
@@ -93,6 +94,7 @@ OBSQTDisplay::OBSQTDisplay(QWidget *parent, Qt::WindowFlags flags)
 #if !defined(_WIN32) && !defined(__APPLE__)
 			display = nullptr;
 #endif
+			UpdatePreviewDemand();
 			return;
 		}
 
@@ -103,6 +105,7 @@ OBSQTDisplay::OBSQTDisplay(QWidget *parent, Qt::WindowFlags flags)
 			obs_display_resize(display, size.width(),
 					   size.height());
 		}
+		UpdatePreviewDemand();
 	};
 
 	auto screenChanged = [this](QScreen *) {
@@ -110,10 +113,12 @@ OBSQTDisplay::OBSQTDisplay(QWidget *parent, Qt::WindowFlags flags)
 
 		QSize size = GetPixelSize(this);
 		obs_display_resize(display, size.width(), size.height());
+		UpdatePreviewDemand();
 	};
 
 	connect(windowHandle(), &QWindow::visibleChanged, windowVisible);
 	connect(windowHandle(), &QWindow::screenChanged, screenChanged);
+	UpdatePreviewDemand();
 
 #ifdef ENABLE_WAYLAND
 	if (obs_get_nix_platform() == OBS_NIX_PLATFORM_WAYLAND)
@@ -142,6 +147,21 @@ void OBSQTDisplay::UpdateDisplayBackgroundColor()
 	obs_display_set_background_color(display, backgroundColor);
 }
 
+void OBSQTDisplay::UpdatePreviewDemand()
+{
+	if (!display)
+		return;
+
+	QScreen *screen = windowHandle() ? windowHandle()->screen() : nullptr;
+	double refresh = screen ? screen->refreshRate() : 0.0;
+	uint64_t interval = refresh > 0.0
+				    ? uint64_t(1000000000.0 / refresh)
+				    : 16666666ULL;
+	obs_display_set_preview_demand(display,
+				       obs_display_enabled(display) &&
+				       isVisible() && !isMinimized(), interval);
+}
+
 void OBSQTDisplay::CreateDisplay(bool force)
 {
 	if (display)
@@ -162,6 +182,7 @@ void OBSQTDisplay::CreateDisplay(bool force)
 		return;
 
 	display = obs_display_create(&info, backgroundColor);
+	UpdatePreviewDemand();
 
 	emit DisplayCreated(this);
 }
@@ -177,12 +198,21 @@ void OBSQTDisplay::resizeEvent(QResizeEvent *event)
 		obs_display_resize(display, size.width(), size.height());
 	}
 
+	UpdatePreviewDemand();
 	emit DisplayResized();
+}
+
+void OBSQTDisplay::changeEvent(QEvent *event)
+{
+	QWidget::changeEvent(event);
+	if (event->type() == QEvent::WindowStateChange)
+		UpdatePreviewDemand();
 }
 
 void OBSQTDisplay::paintEvent(QPaintEvent *event)
 {
 	CreateDisplay();
+	UpdatePreviewDemand();
 
 	QWidget::paintEvent(event);
 }

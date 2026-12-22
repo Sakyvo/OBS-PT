@@ -28,6 +28,7 @@
 #include <QKeyEvent>
 #include <QFileDialog>
 #include <QStandardItemModel>
+#include <QTextDocument>
 
 #if !defined(_WIN32) && !defined(__APPLE__)
 #include <obs-nix-platform.h>
@@ -51,6 +52,18 @@ void OBSErrorBox(QWidget *parent, const char *msg, ...)
 	va_start(args, msg);
 	OBSErrorBoxva(parent, msg, args);
 	va_end(args);
+}
+
+QString FormatSettingsHelpTooltip(const char *text)
+{
+	if (!text)
+		return QString();
+
+	QString html = QString::fromUtf8(text).toHtmlEscaped();
+	html.replace(QStringLiteral("\n"), QStringLiteral("<br>"));
+	html = QStringLiteral("<div style='width:360px; white-space:normal;'>%1</div>")
+		.arg(html);
+	return QStringLiteral("<html><body>%1</body></html>").arg(html);
 }
 
 QMessageBox::StandardButton

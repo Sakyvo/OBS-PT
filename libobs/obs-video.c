@@ -710,6 +710,43 @@ static inline void output_video_data(struct obs_core_video *video,
 	}
 }
 
+uint64_t obs_video_get_cadence_interval(void)
+{
+	struct obs_core_video *video = &obs->video;
+	uint64_t interval = video->video_frame_interval_ns;
+	long output_demand = os_atomic_load_long(&video->video_output_demand);
+	uint64_t preview_interval = 0;
+
+	pthread_mutex_lock(&obs->data.displays_mutex);
+	for (struct obs_display *display = obs->data.first_display; display;
+	     display = display->next) {
+		pthread_mutex_lock(&display->draw_info_mutex);
+		const bool preview_demand = display->preview_demand;
+		const uint64_t display_interval = display->preview_interval_ns;
+		pthread_mutex_unlock(&display->draw_info_mutex);
+		if (preview_demand && display_interval > 0 &&
+		    (!preview_interval || display_interval < preview_interval))
+			preview_interval = display_interval;
+	}
+	pthread_mutex_unlock(&obs->data.displays_mutex);
+
+	if (!output_demand && preview_interval)
+		interval = preview_interval;
+	else if (!output_demand && !preview_interval)
+		return 0;
+	return interval;
+}
+
+void obs_video_output_demand_start(void)
+{
+	os_atomic_inc_long(&obs->video.video_output_demand);
+}
+
+void obs_video_output_demand_stop(void)
+{
+	os_atomic_dec_long(&obs->video.video_output_demand);
+}
+
 static inline void video_sleep(struct obs_core_video *video, bool raw_active,
 			       const bool gpu_active, uint64_t *p_time,
 			       uint64_t interval_ns)
@@ -933,6 +970,7 @@ bool obs_graphics_thread_loop(struct obs_graphics_context *context)
 {
 	/* defer loop break to clean up sources */
 	const bool stop_requested = video_output_stopped(obs->video.video);
+	const uint64_t cadence = obs_video_get_cadence_interval();
 
 	uint64_t frame_start = os_gettime_ns();
 	uint64_t frame_time_ns;
@@ -945,6 +983,26 @@ bool obs_graphics_thread_loop(struct obs_graphics_context *context)
 	const bool gpu_active = 0;
 	const bool active = raw_active;
 #endif
+
+	if (!cadence) {
+		context->cadence_was_active = false;
+#ifdef _WIN32
+		MSG msg;
+		while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+			TranslateMessage(&msg);
+			DispatchMessage(&msg);
+		}
+#endif
+		execute_graphics_tasks();
+		os_sleep_ms(10);
+		return !stop_requested;
+	}
+
+	if (!context->cadence_was_active) {
+		context->last_time = 0;
+		obs->video.video_time = os_gettime_ns();
+		context->cadence_was_active = true;
+	}
 
 	if (!context->was_active && active)
 		clear_base_frame_data();
@@ -994,8 +1052,9 @@ bool obs_graphics_thread_loop(struct obs_graphics_context *context)
 
 	profile_reenable_thread();
 
-	video_sleep(&obs->video, raw_active, gpu_active, &obs->video.video_time,
-		    context->interval);
+	context->interval = cadence;
+	video_sleep(&obs->video, raw_active, gpu_active,
+		    &obs->video.video_time, context->interval);
 
 	context->frame_time_total_ns += frame_time_ns;
 	context->fps_total_ns += (obs->video.video_time - context->last_time);
@@ -1051,6 +1110,7 @@ void *obs_graphics_thread(void *param)
 #endif
 	context.raw_was_active = false;
 	context.was_active = false;
+	context.cadence_was_active = false;
 	context.video_thread_name = video_thread_name;
 
 #ifdef __APPLE__

@@ -15,10 +15,7 @@ SliderIgnoreScroll::SliderIgnoreScroll(Qt::Orientation orientation,
 
 void SliderIgnoreScroll::wheelEvent(QWheelEvent *event)
 {
-	if (!hasFocus())
-		event->ignore();
-	else
-		QSlider::wheelEvent(event);
+	event->ignore();
 }
 
 VolumeSlider::VolumeSlider(obs_fader_t *fader, QWidget *parent)

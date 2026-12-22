@@ -11,5 +11,15 @@ public:
 	SpinBoxIgnoreScroll(QWidget *parent = nullptr);
 
 protected:
-	virtual void wheelEvent(QWheelEvent *event) override;
+	void wheelEvent(QWheelEvent *event) override;
+};
+
+class DoubleSpinBoxIgnoreScroll : public QDoubleSpinBox {
+	Q_OBJECT
+
+public:
+	DoubleSpinBoxIgnoreScroll(QWidget *parent = nullptr);
+
+protected:
+	void wheelEvent(QWheelEvent *event) override;
 };

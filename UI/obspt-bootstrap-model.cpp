@@ -49,7 +49,10 @@ int obspt_streaming_bitrate_kbps(void)
 
 bool obspt_installer_migration_needed(int stored_version)
 {
-	/* A negative or missing marker (both read as 0 or below) needs the
-	 * replacement; an equal or newer one has already had it. */
 	return stored_version < OBSPT_INSTALLER_MIGRATION_VERSION;
+}
+
+bool obspt_video_color_migration_needed(int stored_version)
+{
+	return stored_version < OBSPT_VIDEO_COLOR_MIGRATION_VERSION;
 }

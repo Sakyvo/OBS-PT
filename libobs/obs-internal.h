@@ -206,6 +206,8 @@ extern void obs_view_free(struct obs_view *view);
 struct obs_display {
 	bool size_changed;
 	bool enabled;
+	bool preview_demand;
+	uint64_t preview_interval_ns;
 	uint32_t cx, cy;
 	uint32_t background_color;
 	gs_swapchain_t *swap;
@@ -220,6 +222,9 @@ struct obs_display {
 extern bool obs_display_init(struct obs_display *display,
 			     const struct gs_init_data *graphics_data);
 extern void obs_display_free(struct obs_display *display);
+extern uint64_t obs_video_get_cadence_interval(void);
+extern void obs_video_output_demand_start(void);
+extern void obs_video_output_demand_stop(void);
 
 /* ------------------------------------------------------------------------- */
 /* core */
@@ -272,6 +277,7 @@ struct obs_core_video {
 	int cur_texture;
 	volatile long raw_active;
 	volatile long gpu_encoder_active;
+	volatile long video_output_demand;
 	pthread_mutex_t gpu_encoder_mutex;
 	struct circlebuf gpu_encoder_queue;
 	struct circlebuf gpu_encoder_avail_queue;
@@ -455,6 +461,7 @@ struct obs_graphics_context {
 #endif
 	bool raw_was_active;
 	bool was_active;
+	bool cadence_was_active;
 	const char *video_thread_name;
 };
 

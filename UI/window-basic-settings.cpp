@@ -43,6 +43,7 @@
 #include "qt-wrappers.hpp"
 #include "window-basic-main.hpp"
 #include "window-basic-settings.hpp"
+#include "combobox-ignorewheel.hpp"
 #include "window-basic-main-outputs.hpp"
 #include "window-projector.hpp"
 
@@ -1699,15 +1700,39 @@ static inline void LoadFPSCommon(OBSBasic *main, Ui::OBSBasicSettings *ui)
 		config_get_string(main->Config(), "Video", "FPSCommon");
 
 	int idx = ui->fpsCommon->findText(val);
-	if (idx == -1)
-		idx = 4;
+	if (idx == -1) {
+		double legacy_fps = 30.0;
+		if (strcmp(val, "24 NTSC") == 0)
+			legacy_fps = 24000.0 / 1001.0;
+		else if (strcmp(val, "29.97") == 0)
+			legacy_fps = 30000.0 / 1001.0;
+		else if (strcmp(val, "59.94") == 0)
+			legacy_fps = 60000.0 / 1001.0;
+		else if (strcmp(val, "25 PAL") == 0)
+			legacy_fps = 25.0;
+		else if (strcmp(val, "50 PAL") == 0)
+			legacy_fps = 50.0;
+		else
+			sscanf(val, "%lf", &legacy_fps);
+
+		double closest = std::numeric_limits<double>::max();
+		for (int i = 0; i < ui->fpsCommon->count(); ++i) {
+			double candidate = ui->fpsCommon->itemText(i).toDouble();
+			double diff = std::abs(candidate - legacy_fps);
+			if (diff < closest) {
+				closest = diff;
+				idx = i;
+			}
+		}
+	}
 	ui->fpsCommon->setCurrentIndex(idx);
 }
 
 static inline void LoadFPSInteger(OBSBasic *main, Ui::OBSBasicSettings *ui)
 {
 	uint32_t val = config_get_uint(main->Config(), "Video", "FPSInt");
-	ui->fpsInteger->setValue(val);
+	ui->fpsInteger->setValue((int)std::min<uint32_t>(
+		val, (uint32_t)ui->fpsInteger->maximum()));
 }
 
 static inline void LoadFPSFraction(OBSBasic *main, Ui::OBSBasicSettings *ui)
@@ -2502,8 +2527,10 @@ void OBSBasicSettings::LoadAudioSettings()
 	ui->mixTrackBehaviorLabel->setText(
 		QStringLiteral("<html><img src='%2' style='vertical-align: bottom;' /> %1</html>")
 			.arg(ui->mixTrackBehaviorLabel->text(), helpFile));
+	const QByteArray mixTrackTooltip =
+		QTStr("Basic.Settings.Audio.MixTrackBehavior.TT").toUtf8();
 	ui->mixTrackBehaviorLabel->setToolTip(
-		QTStr("Basic.Settings.Audio.MixTrackBehavior.TT"));
+		FormatSettingsHelpTooltip(mixTrackTooltip.constData()));
 
 	/* Locked while any output runs, like the Audio Mode switch:
 	 * the file track layout is fixed when the output starts. A
@@ -5114,7 +5141,7 @@ void OBSBasicSettings::RecreateOutputResolutionWidget()
 	bool changed = WidgetChanged(ui->outputResolution);
 
 	delete ui->outputResolution;
-	ui->outputResolution = new QComboBox(ui->videoPage);
+	ui->outputResolution = new SettingsComboBox(ui->videoPage);
 	ui->outputResolution->setObjectName(
 		QString::fromUtf8("outputResolution"));
 	ui->outputResolution->setSizePolicy(sizePolicy);

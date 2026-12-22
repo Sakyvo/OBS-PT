@@ -21,6 +21,8 @@
 #include "qt-wrappers.hpp"
 #include "display-helpers.hpp"
 #include "properties-view.hpp"
+#include "spinbox-ignorewheel.hpp"
+#include "slider-ignorewheel.hpp"
 
 #include <QCloseEvent>
 #include <QCheckBox>
@@ -551,7 +553,8 @@ void OBSBasicProperties::BuildAudioPage()
 	audioLayout->setVerticalSpacing(10);
 
 	const QString sourceName = QT_UTF8(obs_source_get_name(source));
-	QDoubleSpinBox *volume = new QDoubleSpinBox(audioPage);
+	DoubleSpinBoxIgnoreScroll *volume =
+		new DoubleSpinBoxIgnoreScroll(audioPage);
 	volume->setRange(-96.1, 26.0);
 	volume->setDecimals(1);
 	volume->setSingleStep(0.1);
@@ -581,7 +584,8 @@ void OBSBasicProperties::BuildAudioPage()
 	});
 	audioLayout->addRow(QTStr("Basic.AdvAudio.Mono"), mono);
 
-	QSlider *balance = new QSlider(Qt::Horizontal, audioPage);
+	SliderIgnoreScroll *balance =
+		new SliderIgnoreScroll(Qt::Horizontal, audioPage);
 	balance->setRange(0, 100);
 	balance->setValue((int)std::round(
 		obs_source_get_balance_value(source) * 100.0f));
@@ -592,7 +596,7 @@ void OBSBasicProperties::BuildAudioPage()
 	});
 	audioLayout->addRow(QTStr("Basic.AdvAudio.Balance"), balance);
 
-	QSpinBox *sync = new QSpinBox(audioPage);
+	SpinBoxIgnoreScroll *sync = new SpinBoxIgnoreScroll(audioPage);
 	sync->setRange(-950, 20000);
 	sync->setSuffix(QStringLiteral(" ms"));
 	sync->setValue((int)(obs_source_get_sync_offset(source) / 1000000));

@@ -300,8 +300,7 @@ $expectedSources = @(
 # DockState), not the session snapshot, and no longer applies the upstream
 # five-dock proportional resize.
 $mainCpp = [IO.File]::ReadAllText("$repo/UI/window-basic-main.cpp")
-$resetMatch = [regex]::Match($mainCpp, '(?s)void OBSBasic::on_resetUI_triggered\(\).*?
-\}')
+$resetMatch = [regex]::Match($mainCpp, '(?s)void OBSBasic::on_resetUI_triggered\(\).*?\n\}')
 if (-not $resetMatch.Success) {
     throw "on_resetUI_triggered not found in window-basic-main.cpp"
 }
@@ -381,14 +380,37 @@ $nsi = [IO.File]::ReadAllText("$repo/UI/installer/obspt-setup.nsi")
 if ($nsi -match 'OBS-PT 1\.[0-9]+\.[0-9]+') {
     throw 'Installer user-facing strings must use ${APP_VERSION}, not a literal version'
 }
-if (-not $nsi.Contains('${APP_VERSION} requires the new unified audio configuration') -and
-    -not $nsi.Contains('${APP_VERSION} 需要新的统一音频配置')) {
-    throw 'Installer reset page must interpolate ${APP_VERSION}'
+if (-not $nsi.Contains('${BUILD_VERSION} requires the new unified audio configuration') -and
+    -not $nsi.Contains('${BUILD_VERSION} 需要新的统一音频配置')) {
+    throw 'Installer reset page must interpolate ${BUILD_VERSION}'
 }
 
 $agents = [IO.File]::ReadAllText("$repo/AGENTS.md")
-if ($agents -notmatch 'OBS_VERSION_OVERRIDE:STRING=1\.3\.0') {
-    throw 'Documented configure command must build version 1.3.0'
+if ($agents -notmatch 'OBS_VERSION_OVERRIDE:STRING=1\.3\.0' -or
+    $agents -notmatch 'OBS_BUILD_IDENTIFIER:STRING=\+16') {
+    throw 'Documented configure command must build product 1.3.0 with build identifier +16'
+}
+if (-not $nsi.Contains('!define BUILD_VERSION "${APP_VERSION}${BUILD_IDENTIFIER}"') -or
+    -not $nsi.Contains('!define BUILD_IDENTIFIER "+16"') -or
+    -not $nsi.Contains('Name "${APP_NAME} ${BUILD_VERSION}"') -or
+    -not $nsi.Contains('VIAddVersionKey /LANG=1033 "ProductVersion" "${APP_VERSION}"') -or
+    -not $nsi.Contains('VIAddVersionKey /LANG=1033 "FileVersion" "${BUILD_VERSION}"') -or
+    -not $nsi.Contains('WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${APP_VERSION}"')) {
+    throw 'Installer must display build identity while retaining product version metadata'
+}
+$cmake = [IO.File]::ReadAllText("$repo/CMakeLists.txt")
+if (-not ([IO.File]::ReadAllText("$repo/cmake/ObsptBuildIdentity.cmake")).Contains('set(OBS_BUILD_VERSION "${OBS_VERSION}${OBS_BUILD_IDENTIFIER}")')) {
+    throw 'CMake must derive build identity separately from product version'
+}
+$resource = [IO.File]::ReadAllText("$repo/UI/obs.rc.in")
+if (-not $resource.Contains('VALUE "FileVersion", "${OBS_FILE_VERSION}"') -or
+    -not $resource.Contains('VALUE "ProductVersion", "${UI_VERSION}"') -or
+    -not $resource.Contains('FILEVERSION ${UI_VERSION_MAJOR},${UI_VERSION_MINOR},${UI_VERSION_PATCH},0')) {
+    throw 'Windows resources must preserve numeric/product versions while exposing build identity in FileVersion'
+}
+$obsConfig = [IO.File]::ReadAllText("$repo/libobs/obsconfig.h.in")
+if (-not $obsConfig.Contains('#define OBS_BUILD_VERSION "@OBS_BUILD_VERSION@"')) {
+    throw 'OBS build identity must be exported independently from OBS_VERSION'
 }
 
 # The packaged DockState is the maintainer layout: stats + preview on top,
@@ -506,8 +528,139 @@ if ($packagedScene.obspt_audio_routing.audioMode -ne 'single') {
     throw 'Packaged scene audioMode is not single-track'
 }
 
+$settingsUi = [IO.File]::ReadAllText("$repo/UI/forms/OBSBasicSettings.ui")
+$settingsSpinControls = @('snapDistance', 'simpleOutputVBitrate', 'simpleRBSecMax',
+    'simpleRBMegsMax', 'advOutFFVBitrate', 'advOutFFVGOPSize', 'advOutFFABitrate',
+    'advRBSecMax', 'advRBMegsMax', 'fpsInteger', 'fpsNumerator', 'fpsDenominator',
+    'streamDelaySec', 'reconnectRetryDelay', 'reconnectMaxRetries')
+foreach ($control in $settingsSpinControls) {
+    if ($settingsUi -notmatch ('<widget class="(?:SpinBoxIgnoreScroll|DoubleSpinBoxIgnoreScroll)" name="' + [regex]::Escape($control) + '"')) {
+        throw "Settings numeric control $control must ignore wheel input"
+    }
+}
+$numericForms = @(
+    "$repo/UI/forms/OBSBasic.ui",
+    "$repo/UI/forms/AutoConfigStreamPage.ui",
+    "$repo/UI/forms/OBSBasicTransform.ui",
+    "$repo/UI/frontend-plugins/frontend-tools/forms/auto-scene-switcher.ui",
+    "$repo/UI/frontend-plugins/frontend-tools/forms/output-timer.ui"
+)
+foreach ($formPath in $numericForms) {
+    $formText = [IO.File]::ReadAllText($formPath)
+    if ($formText -match '<widget class="Q(?:Double)?SpinBox"') {
+        throw "$formPath contains a native spin box that still changes on wheel input"
+    }
+}
+$fpsBlock = [regex]::Match($settingsUi, '(?s)<widget class="SettingsComboBox" name="fpsCommon">(.*?)</widget>')
+if (-not $fpsBlock.Success) { throw 'Common FPS selector is missing' }
+$fpsValues = [regex]::Matches($fpsBlock.Groups[1].Value, '(?s)<item>\s*<property name="text">\s*<string notr="true">([^<]+)</string>') |
+    ForEach-Object { $_.Groups[1].Value }
+if (($fpsValues -join ',') -ne '30,60,120,240,360,420,480,600,720,1200') {
+    throw "Common FPS values are wrong: $($fpsValues -join ',')"
+}
+$integerFpsBlock = [regex]::Match($settingsUi, '(?s)<widget class="SpinBoxIgnoreScroll" name="fpsInteger">(.*?)</widget>')
+if (-not $integerFpsBlock.Success -or
+    $integerFpsBlock.Groups[1].Value -notmatch '<number>2147483647</number>' -or
+    $integerFpsBlock.Groups[1].Value -notmatch '<property name="value">\s*<number>480</number>') {
+    throw 'Integer FPS must default to 480 and have no old numeric cap'
+}
+$fractionBlock = [regex]::Match($settingsUi, '(?s)<widget class="SpinBoxIgnoreScroll" name="fpsNumerator">(.*?)</widget>.*?<widget class="SpinBoxIgnoreScroll" name="fpsDenominator">(.*?)</widget>')
+if (-not $fractionBlock.Success -or
+    $fractionBlock.Groups[1].Value -notmatch '<number>480</number>' -or
+    $fractionBlock.Groups[2].Value -notmatch '<number>1</number>') {
+    throw 'Fractional FPS must default to 480/1'
+}
+if ($settingsUi -notmatch '(?s)<widget class="QStackedWidget" name="fpsTypes">\s*<property name="currentIndex">\s*<number>0</number>' -or
+    $settingsUi -notmatch '(?s)<widget class="SettingsComboBox" name="fpsCommon">\s*<property name="currentText">\s*<string notr="true">480</string>') {
+    throw 'The default FPS mode and common value must be Common FPS / 480'
+}
+$basicMainSrc = [IO.File]::ReadAllText("$repo/UI/window-basic-main.cpp")
+foreach ($pattern in @('"FPSCommon", "480"', '"FPSInt", 480', '"FPSNum", 480', '"FPSDen", 1')) {
+    if (-not $basicMainSrc.Contains($pattern)) { throw "FPS defaults are missing: $pattern" }
+}
+$presetIni = [IO.File]::ReadAllText("$repo/UI/data/obspt-defaults/obs-studio/basic/profiles/PotPvP/basic.ini")
+foreach ($pattern in @('FPSType=0', 'FPSCommon=480', 'FPSInt=480', 'FPSNum=480', 'FPSDen=1')) {
+    if (-not $presetIni.Contains($pattern)) { throw "Shipped preset FPS default is missing: $pattern" }
+}
+$runtimeNumeric = [IO.File]::ReadAllText("$repo/UI/properties-view.cpp") +
+    [IO.File]::ReadAllText("$repo/UI/window-basic-properties.cpp") +
+    [IO.File]::ReadAllText("$repo/UI/window-basic-main-transitions.cpp") +
+    [IO.File]::ReadAllText("$repo/UI/adv-audio-control.cpp") +
+    [IO.File]::ReadAllText("$repo/UI/volume-control.cpp")
+foreach ($pattern in @('DoubleSpinBoxIgnoreScroll', 'SpinBoxIgnoreScroll', 'SliderIgnoreScroll')) {
+    if (-not $runtimeNumeric.Contains($pattern)) { throw "Runtime numeric wrapper is missing: $pattern" }
+}
+$agentGuidance = [IO.File]::ReadAllText("$repo/AGENTS.md")
+if ($agentGuidance -notmatch '所有数值输入框和数值滑块.*必须忽略滚轮调值') {
+    throw 'AGENTS.md must prohibit wheel changes on every numeric input and slider'
+}
+$statsSource = [IO.File]::ReadAllText("$repo/UI/window-basic-stats.cpp")
+$statsHeader = [IO.File]::ReadAllText("$repo/UI/window-basic-stats.hpp")
+foreach ($pattern in @('QLabel *fps = nullptr;', 'QLabel *outputFps = nullptr;', 'QLabel *gpuUsage = nullptr;', 'newStat("CPUUsage", cpuUsage, 0);', 'newStat("GPUUsage", gpuUsage, 0);', 'newStat("HDDSpaceAvailable", hddSpace, 0);', 'newStat("MemoryUsage", memUsage, 0);', 'newStatBare(QTStr("Basic.Stats.FPS"), fpsValue, 2);', 'fpsLayout->addWidget(new QLabel(QStringLiteral("/"), fpsValue));', 'newStat("AverageTimeToRender", renderTime, 2);', 'newStat("MissedFrames", missedFrames, 2);', 'newStat("SkippedFrames", skippedFrames, 2);', 'QWidget *leftStatsPanel = new QWidget(this);', 'QWidget *rightStatsPanel = new QWidget(this);', 'leftPanelLayout->setContentsMargins(0, 0, 0, 0);', 'rightPanelLayout->setContentsMargins(0, 0, 0, 0);', 'leftStatsLayout->setContentsMargins(0, 0, 0, 0);', 'rightStatsLayout->setContentsMargins(0, 0, 0, 0);', 'leftPanelLayout->addLayout(leftStatsLayout);', 'leftPanelLayout->addStretch(1);', 'rightPanelLayout->addLayout(rightStatsLayout);', 'rightPanelLayout->addStretch(1);', 'topContainerLayout->addWidget(leftStatsPanel, 1);', 'topContainerLayout->addWidget(rightStatsPanel, 1);', 'QWidget *metricsWidget = new QWidget(this);', 'QHBoxLayout *topContainerLayout = new QHBoxLayout(metricsWidget);', 'topContainerLayout->setContentsMargins(0, 0, 0, 0);', 'statsSplitter = new QSplitter(Qt::Vertical, this);', 'statsSplitter->setChildrenCollapsible(false);', 'statsSplitter->addWidget(metricsWidget);', 'statsSplitter->addWidget(scrollArea);', 'statsSplitter->setStretchFactor(0, 1);', 'statsSplitter->setStretchFactor(1, 1);', 'statsSplitter->setSizes(QList<int>{1, 1});', 'mainLayout->addWidget(statsSplitter, 1);', 'mainLayout->addLayout(buttonLayout);', 'config_get_string(main->Config(), "Stats", "vsplitter");', 'statsSplitter->restoreState(byteArray);', 'if (!restoredSplitter)', 'config_set_string(main->Config(), "Stats", "vsplitter",', 'statsSplitter->saveState().toBase64().constData());', 'scrollArea->setWidgetResizable(true);', 'QSplitter *statsSplitter = nullptr;', 'QGridLayout *layout = col == 0 ? leftStatsLayout : rightStatsLayout;', 'layout->addWidget(typeLabel, gridRow, 0);', 'layout->addWidget(label, gridRow, 1);', 'obs_get_active_fps()', 'QString::number(obsFPS, ''f'', 2)', 'curFPS < (obsFPS * 0.8)', 'curFPS < (obsFPS * 0.95)', 'QStringLiteral("--")', 'gpuSampler.Sample(gpuPercent)', 'FormatSettingsHelpTooltip(', 'Basic.Stats.FPSHelp', 'leftStatsPanel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);', 'rightStatsPanel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);')) {
+    if (-not ($statsSource + $statsHeader).Contains($pattern)) {
+        throw "Stats panel metric contract is missing: $pattern"
+    }
+}
+foreach ($forbidden in @('topLayout', 'addSpacing(20)', 'setHorizontalSpacing', 'setVerticalSpacing', 'mainLayout->setSpacing', 'outputContainerLayout->setContentsMargins', 'scrollArea->setFixedHeight', 'outputContainerLayout->setSpacing', 'mainLayout->addLayout(topContainerLayout, 1)', 'mainLayout->addWidget(scrollArea, 1)')) {
+    if ($statsSource.Contains($forbidden)) { throw "Stats Dock must restore the 27.2.4 density baseline: $forbidden" }
+}
+if ($statsSource.IndexOf('statsSplitter->addWidget(metricsWidget);') -ge $statsSource.IndexOf('statsSplitter->addWidget(scrollArea);') -or
+    $statsSource.IndexOf('mainLayout->addWidget(statsSplitter, 1);') -ge $statsSource.IndexOf('mainLayout->addLayout(buttonLayout);')) {
+    throw 'Vertical splitter must contain metricsWidget then scrollArea, with the button row outside'
+}
+foreach ($pattern in @('AddOutputLabels(QTStr("Basic.Stats.Output.Stream"))', 'AddOutputLabels(QTStr("Basic.Stats.Output.Recording"))', 'outputLabels[0].Update(strOutput, false);', 'outputLabels[1].Update(recOutput, true);', 'QTStr("Basic.Stats.Status.Inactive")')) {
+    if (-not $statsSource.Contains($pattern)) { throw "Stats output rows must remain visible and inactive without outputs: $pattern" }
+}
+foreach ($forbidden in @('DiskFullIn', 'recordTimeLeft', 'recTimeLeft', 'bitrates', 'REC_TIME_LEFT_INTERVAL', 'StartRecTimeLeft', 'RecordingTimeLeft')) {
+    if (($statsSource + $statsHeader).Contains($forbidden)) {
+        throw "Removed disk-full estimator state remains: $forbidden"
+    }
+}
+$statusBarSource = [IO.File]::ReadAllText("$repo/UI/window-basic-status-bar.cpp")
+if (-not $statsSource.Contains("QString::number(curFPS, 'f', 2)") -or
+    -not $statsSource.Contains("QString::number(obsFPS, 'f', 2)") -or
+    -not $statusBarSource.Contains("QString::number(obs_get_active_fps(), 'f', 2)") -or
+    -not $statusBarSource.Contains("QString::number((double)ovi.fps_num")) {
+    throw 'Stats and status bar must show actual and configured FPS with two decimals'
+}
+if ($statsSource -match 'if\s*\(\s*!strOutput\s*&&\s*!recOutput\s*\)\s*return') {
+    throw 'Stats resource metrics must update with no active output'
+}
+$zhLocale = [IO.File]::ReadAllText("$repo/UI/data/locale/zh-CN.ini")
+$enLocale = [IO.File]::ReadAllText("$repo/UI/data/locale/en-US.ini")
+foreach ($pattern in @('Basic.Settings.Video.FPSCommon="常用 FPS"', 'Basic.Settings.Video.FPSInteger="整数 FPS"', 'Basic.Settings.Video.FPSFraction="分数 FPS"')) {
+    if (-not $zhLocale.Contains($pattern)) { throw "FPS label is missing: $pattern" }
+}
+foreach ($locale in @('en-US', 'zh-CN', 'zh-TW', 'ja-JP', 'ko-KR')) {
+    $localeText = [IO.File]::ReadAllText("$repo/UI/data/locale/$locale.ini")
+    if (-not $localeText.Contains('Basic.Stats.GPUUsage=') -or
+        -not $localeText.Contains('Basic.Stats.FPSHelp=') -or
+        $localeText.Contains('Basic.Stats.DiskFullIn=')) {
+        throw "Stats GPU/FPS help labels or estimator-key removal are invalid in $locale"
+    }
+}
+$allLocales = Get-ChildItem "$repo/UI/data/locale" -File -Filter '*.ini'
+foreach ($localeFile in $allLocales) {
+    $localeText = [IO.File]::ReadAllText($localeFile.FullName)
+    $fpsKeys = [regex]::Matches($localeText, '(?m)^Basic\.Stats\.FPS="FPS"\r?$')
+    if ($fpsKeys.Count -ne 1) {
+        throw "Every locale must define Basic.Stats.FPS exactly once: $($localeFile.Name)"
+    }
+}
+if ($allLocales.Count -ne 68) {
+    throw "Expected 68 UI locale files, found $($allLocales.Count)"
+}
+if (-not $zhLocale.Contains('Basic.Stats.GPUUsage="GPU 使用率"') -or
+    -not $enLocale.Contains('Basic.Stats.GPUUsage="GPU Usage"')) {
+    throw 'Stats GPU label is missing in Chinese/English locales'
+}
+
 $packagedProfile = [IO.File]::ReadAllText(
     "$repo/UI/data/obspt-defaults/obs-studio/basic/profiles/PotPvP/basic.ini")
+if ($packagedProfile -notmatch '(?m)^ColorSpace=sRGB\r?$' -or
+    $packagedProfile -notmatch '(?m)^ColorRange=Full\r?$') {
+    throw 'The packaged video defaults must use sRGB and Full range'
+}
 foreach ($pattern in @('RecFilePath=recordings', 'FilePath=recordings')) {
     if ($packagedProfile -notmatch [regex]::Escape($pattern)) {
         throw "Packaged portable recording path is missing: $pattern"
@@ -610,7 +763,7 @@ if ($packagedRecordEncoder.encoder -ne 'jim_hevc_nvenc') {
 if ($packagedRecordEncoder.profile -ne 'main') {
     throw 'HEVC recording seed must use the main profile'
 }
-if ($packagedProfile -notmatch '(?m)^RecEncoder=jim_hevc_nvenc$') {
+if ($packagedProfile -notmatch '(?m)^RecEncoder=jim_hevc_nvenc\r?$') {
     throw 'Packaged profile must select the HEVC recording encoder'
 }
 if ($packagedProfile -match '(?m)^Encoder=') {
@@ -694,6 +847,10 @@ if ($migrationBlock -notmatch 'config_set_bool\(global_config, "General",\s*"Jav
 if ($migrationBlock -notmatch 'InstallerMigrationVersion') {
     throw 'The migration must record its own completion marker'
 }
+if ($bootstrapSrc -notmatch 'migrate_video_colors' -or
+    $bootstrapSrc -notmatch 'VideoColorMigrationVersion') {
+    throw 'Video color migration must update all profiles and use its own one-time marker'
+}
 
 # Installer side: the trigger reads the previously installed product version
 # and delegates the ini edit to the helper.
@@ -741,7 +898,7 @@ if (-not (Test-Path -LiteralPath $markHelper)) {
     throw 'The installer migration helper is missing'
 }
 $markSrc = [IO.File]::ReadAllText($markHelper)
-foreach ($pattern in @('InstallerMigrationVersion', 'ValidateSet', 'exit 0')) {
+foreach ($pattern in @('InstallerMigrationVersion', 'VideoColorMigrationVersion', 'ValidateSet', 'exit 0')) {
     if ($markSrc -notmatch [regex]::Escape($pattern)) {
         throw "Installer migration helper is missing: $pattern"
     }
@@ -758,19 +915,23 @@ foreach ($flavour in @('crlf', 'lf')) {
     $fixture = Join-Path $markFixture "$flavour.ini"
     [IO.File]::WriteAllText($fixture, $text, (New-Object System.Text.UTF8Encoding $true))
     $before = [IO.File]::ReadAllText($fixture)
-    & $markHelper -IniPath $fixture -Value 0 | Out-Null
+    & $markHelper -IniPath $fixture -Value 0 -VideoColorValue 0 | Out-Null
     $after = [IO.File]::ReadAllText($fixture)
 
     # Line-ending blind: a CRLF file leaves a trailing CR on every split
     # element, which must not decide whether the marker is present.
     $added = @($after -split "`n" | Where-Object {
             $_.TrimEnd("`r") -match '^InstallerMigrationVersion=' })
-    if ($added.Count -ne 1 -or $added[0].TrimEnd("`r") -ne 'InstallerMigrationVersion=0') {
-        throw "The marker helper must add exactly one marker line ($flavour)"
+    $colorAdded = @($after -split "`n" | Where-Object {
+            $_.TrimEnd("`r") -match '^VideoColorMigrationVersion=' })
+    if ($added.Count -ne 1 -or $added[0].TrimEnd("`r") -ne 'InstallerMigrationVersion=0' -or
+        $colorAdded.Count -ne 1 -or $colorAdded[0].TrimEnd("`r") -ne 'VideoColorMigrationVersion=1') {
+        throw "The marker helper must preserve completed color migration ($flavour)"
     }
     $stripped = @($after -split "`n" | Where-Object {
             $_.TrimEnd("`r") -notmatch '^InstallerMigrationVersion=' })
-    $expected = @($before -split "`n")
+    $expected = @($before -split "`n" | Where-Object {
+            $_.TrimEnd("`r") -notmatch '^InstallerMigrationVersion=' })
     if (@(Compare-Object $stripped $expected -SyncWindow 0).Count -ne 0) {
         throw "The marker helper must change nothing but the marker ($flavour)"
     }
@@ -779,8 +940,9 @@ foreach ($flavour in @('crlf', 'lf')) {
         throw "The marker helper must preserve the UTF-8 BOM ($flavour)"
     }
     $crlfAfter = ([regex]::Matches($after, "`r`n")).Count
-    if ($flavour -eq 'crlf' -and $crlfAfter -ne 55) {
-        throw 'The marker helper must keep CRLF endings'
+    $crlfBefore = ([regex]::Matches($before, "`r`n")).Count
+    if ($crlfAfter -ne $crlfBefore) {
+        throw 'The marker helper must keep the source line endings'
     }
     if ($flavour -eq 'lf' -and $crlfAfter -ne 0) {
         throw 'The marker helper must keep LF endings'
@@ -789,8 +951,17 @@ foreach ($flavour in @('crlf', 'lf')) {
         throw "The marker helper must keep a trailing newline ($flavour)"
     }
     if ($after -notmatch 'InstallerMigrationVersion=0\r?\n') {
-        throw "The marker line must be newline-terminated ($flavour)"
+        throw "The installer marker must be newline-terminated ($flavour)"
     }
+}
+# A pre-feature tree has no color marker; upgrades must leave it pending.
+$legacy = Join-Path $markFixture 'legacy.ini'
+[IO.File]::WriteAllText($legacy, "[General]`nName=Legacy`n", [Text.UTF8Encoding]::new($false))
+& $markHelper -IniPath $legacy -Value 0 -VideoColorValue 0 | Out-Null
+$legacyAfter = [IO.File]::ReadAllText($legacy)
+if ($legacyAfter -notmatch '(?m)^InstallerMigrationVersion=0$' -or
+    $legacyAfter -notmatch '(?m)^VideoColorMigrationVersion=0$') {
+    throw 'A legacy user config must schedule all-profile color migration'
 }
 # A missing file must be a silent no-op, never a failure.
 & $markHelper -IniPath (Join-Path $markFixture 'absent.ini') -Value 1
@@ -914,10 +1085,10 @@ if ($mainCpp -notmatch [regex]::Escape('path + "/bin"')) {
 }
 
 # Build-output contract must describe what the pipeline actually does: the
-# installer lands in .target/.distribution/installer/ (NSIS OutFile), the tree is flat, and
+# installer lands in !delivery/installer/ (NSIS OutFile), the tree is flat, and
 # the packaging guard for the Win32 virtual-camera module is documented.
 $contract = [IO.File]::ReadAllText("$repo/.docs/spec/build-output.md")
-if ($contract -notmatch [regex]::Escape('.target/.distribution/installer/OBS-PT-<version>-Installer.exe')) {
+if ($contract -notmatch [regex]::Escape('!delivery/installer/OBS-PT-<version>-Installer.exe')) {
     throw 'Build-output contract must name the real installer output path'
 }
 if ($contract -notmatch [regex]::Escape('_vcam32')) {

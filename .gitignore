@@ -126,3 +126,6 @@ tags
 /CONTEXT.md
 /vlc-help.txt
 /plugins/obs-outputs/rtmp-stream.c.upstream
+
+# Local finished deliveries
+/!delivery/

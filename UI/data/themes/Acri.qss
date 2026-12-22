@@ -123,6 +123,8 @@ QToolTip {
 	color: rgb(205,205,205);
 	border: 1px solid rgb(52,51,53);
 	border-radius: 4px;
+	max-width: 380px;
+	padding: 6px 8px;
 }
 
 /* Top Menu Bar Items */

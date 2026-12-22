@@ -95,6 +95,8 @@ QToolTip {
     background-color: palette(base);
     color: rgb(205,205,205);
     border: none;
+    max-width: 380px;
+    padding: 6px 8px;
 }
 
 QMenuBar::item {

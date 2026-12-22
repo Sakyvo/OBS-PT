@@ -4,7 +4,11 @@ param(
 
     [Parameter(Mandatory = $true)]
     [ValidateSet('0', '1')]
-    [string]$Value
+    [string]$Value,
+
+    [Parameter(Mandatory = $false)]
+    [ValidateSet('0', '1')]
+    [string]$VideoColorValue = '1'
 )
 
 # Issue 075 (ADR 0009): record whether the application must run the
@@ -76,44 +80,62 @@ if ($endsWithNewline) {
 }
 
 $section = ''
-$sectionIndex = -1
-$insertAt = -1
-$markerIndex = -1
+$sectionStart = -1
+$sectionEnd = $lines.Count
+$markers = @{}
 
 for ($i = 0; $i -lt $lines.Count; $i++) {
     $line = $lines[$i]
-
     if ($line -match '^\s*\[([^\]]+)\]\s*$') {
+        if ($section -ieq 'OBSPT') {
+            $sectionEnd = $i
+            break
+        }
         $section = $matches[1]
         if ($section -ieq 'OBSPT') {
-            $sectionIndex = $i
-            $insertAt = $i + 1
+            $sectionStart = $i
         }
         continue
     }
 
-    if ($section -ieq 'OBSPT') {
-        if ($line -match '^\s*InstallerMigrationVersion\s*=') {
-            $markerIndex = $i
-            break
-        }
-        $insertAt = $i + 1
+    if ($section -ieq 'OBSPT' -and
+        $line -match '^\s*(InstallerMigrationVersion|VideoColorMigrationVersion)\s*=') {
+        $markers[$matches[1]] = $i
     }
 }
 
-$newLine = "InstallerMigrationVersion=$Value"
+$updates = [ordered]@{
+    InstallerMigrationVersion = $Value
+    VideoColorMigrationVersion = $VideoColorValue
+}
 
-if ($markerIndex -ge 0) {
-    $lines[$markerIndex] = $newLine
-} elseif ($sectionIndex -ge 0) {
-    $lines.Insert($insertAt, $newLine)
-} else {
-    # No [OBSPT] section at all: append one, preserving what came before.
-    if ($lines.Count -gt 0 -and $lines[$lines.Count - 1] -ne '') {
-        $lines.Add('')
+# Preserve a completed color migration across reinstalls/upgrades. A missing
+# marker remains pending for an existing User Data Root.
+if ($markers.Contains('VideoColorMigrationVersion')) {
+    $existingColorMarker = $lines[$markers.VideoColorMigrationVersion]
+    if ($existingColorMarker -match '^\s*VideoColorMigrationVersion\s*=\s*(\d+)') {
+        if ([int]$matches[1] -ge 1) {
+            $updates.VideoColorMigrationVersion = $matches[1]
+        }
     }
-    $lines.Add('[OBSPT]')
-    $lines.Add($newLine)
+}
+
+foreach ($key in $updates.Keys) {
+    $newLine = "$key=$($updates[$key])"
+    if ($markers.Contains($key)) {
+        $lines[$markers[$key]] = $newLine
+    } elseif ($sectionStart -ge 0) {
+        $lines.Insert($sectionEnd, $newLine)
+        $sectionEnd++
+    } else {
+        if ($lines.Count -gt 0 -and $lines[$lines.Count - 1] -ne '') {
+            $lines.Add('')
+        }
+        $sectionStart = $lines.Count
+        $lines.Add('[OBSPT]')
+        $lines.Add($newLine)
+        $sectionEnd = $lines.Count
+    }
 }
 
 $result = [string]::Join($eol, $lines)

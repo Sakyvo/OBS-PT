@@ -44,6 +44,7 @@
 #include "obspt-elevated-launch-model.hpp"
 #include "log-viewer.hpp"
 #include "slider-ignorewheel.hpp"
+#include "spinbox-ignorewheel.hpp"
 #include "window-basic-main.hpp"
 #include "window-basic-settings.hpp"
 #include "crash-report.hpp"
@@ -1538,7 +1539,7 @@ string OBSApp::GetVersionString() const
 	stringstream ver;
 
 #ifdef HAVE_OBSCONFIG_H
-	ver << OBS_VERSION;
+	ver << OBS_BUILD_VERSION;
 #else
 	ver << LIBOBS_API_MAJOR_VER << "." << LIBOBS_API_MINOR_VER << "."
 	    << LIBOBS_API_PATCH_VER;

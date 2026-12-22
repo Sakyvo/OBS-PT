@@ -11,5 +11,16 @@ public:
 	ComboBoxIgnoreScroll(QWidget *parent = nullptr);
 
 protected:
-	virtual void wheelEvent(QWheelEvent *event) override;
+	void wheelEvent(QWheelEvent *event) override;
+};
+
+class SettingsComboBox : public QComboBox {
+	Q_OBJECT
+
+public:
+	SettingsComboBox(QWidget *parent = nullptr);
+
+protected:
+	void wheelEvent(QWheelEvent *event) override;
+	bool eventFilter(QObject *watched, QEvent *event) override;
 };

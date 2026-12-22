@@ -255,6 +255,8 @@ set(obs_SOURCES
 	obspt-toolbar-theme.cpp
 	obspt-record-path-policy.cpp
 	obspt-audio-source-creation-model.cpp
+	obspt-gpu-engine-model.cpp
+	obspt-gpu-engine-sampler.cpp
 	window-basic-settings-stream.cpp
 	window-basic-main-screenshot.cpp
 	window-basic-auto-config-test.cpp
@@ -341,6 +343,8 @@ set(obs_HEADERS
 	obspt-toolbar-theme.hpp
 	obspt-record-path-policy.hpp
 	obspt-audio-source-creation-model.hpp
+	obspt-gpu-engine-model.hpp
+	obspt-gpu-engine-sampler.hpp
 	window-basic-about.hpp
 	window-basic-welcome.hpp
 	window-basic-status-bar.hpp
@@ -483,6 +487,7 @@ if(WIN32)
 		target_link_libraries(obs
 				Qt5::WinExtras)		
 	endif()	
+	target_link_libraries(obs pdh)
 endif()
 
 target_link_libraries(obs
@@ -498,6 +503,15 @@ target_link_libraries(obs
 	${obs_PLATFORM_LIBRARIES})
 
 if(WIN32 AND BUILD_TESTS)
+	find_package(Qt5Test REQUIRED)
+
+	add_executable(obspt-preview-demand-model-test
+		obspt-preview-demand-model-test.cpp
+		obspt-preview-demand-model.cpp)
+	target_link_libraries(obspt-preview-demand-model-test Qt5::Core)
+	set_target_properties(obspt-preview-demand-model-test PROPERTIES
+		FOLDER "tests and examples")
+
 	add_executable(obspt-audio-routing-model-test
 		obspt-audio-routing-model-test.cpp
 		obspt-audio-routing-model.cpp)
@@ -510,6 +524,15 @@ if(WIN32 AND BUILD_TESTS)
 		obspt-audio-routing-table.cpp)
 	target_link_libraries(obspt-audio-routing-table-test Qt5::Widgets)
 	set_target_properties(obspt-audio-routing-table-test PROPERTIES
+		FOLDER "tests and examples")
+
+	add_executable(obspt-combobox-ignorewheel-test
+		combobox-ignorewheel-test.cpp
+		combobox-ignorewheel.cpp
+		spinbox-ignorewheel.cpp
+		slider-ignorewheel.cpp)
+	target_link_libraries(obspt-combobox-ignorewheel-test Qt5::Widgets Qt5::Test libobs)
+	set_target_properties(obspt-combobox-ignorewheel-test PROPERTIES
 		FOLDER "tests and examples")
 
 	add_executable(obspt-routing-menu-style-test
@@ -552,6 +575,13 @@ if(WIN32 AND BUILD_TESTS)
 		obspt-elevated-launch-model-test.cpp
 		obspt-elevated-launch-model.cpp)
 	set_target_properties(obspt-elevated-launch-model-test PROPERTIES
+		FOLDER "tests and examples")
+
+	add_executable(obspt-gpu-engine-model-test
+		obspt-gpu-engine-model-test.cpp
+		obspt-gpu-engine-model.cpp)
+	target_link_libraries(obspt-gpu-engine-model-test Qt5::Core)
+	set_target_properties(obspt-gpu-engine-model-test PROPERTIES
 		FOLDER "tests and examples")
 
 	add_executable(obspt-bootstrap-model-test

@@ -231,10 +231,18 @@ void OBSBasicStatusBar::UpdateCPUUsage()
 	if (!main)
 		return;
 
+	struct obs_video_info ovi = {};
+	const bool videoInfoAvailable = obs_get_video_info(&ovi) && ovi.fps_den;
+	const QString configuredFps = videoInfoAvailable
+				      ? QString::number((double)ovi.fps_num /
+							ovi.fps_den,
+							'f', 2)
+				      : QStringLiteral("--");
 	QString text;
 	text += QString("CPU: ") +
 		QString::number(main->GetCPUUsage(), 'f', 1) + QString("%, ") +
-		QString::number(obs_get_active_fps(), 'f', 2) + QString(" fps");
+		QString::number(obs_get_active_fps(), 'f', 2) + QString(" / ") +
+		configuredFps + QString(" fps");
 
 	cpuUsage->setText(text);
 	cpuUsage->setMinimumWidth(cpuUsage->width());

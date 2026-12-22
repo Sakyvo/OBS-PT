@@ -410,7 +410,8 @@ void OBSPropertiesView::AddFloat(obs_property_t *prop, QFormLayout *layout,
 
 	const char *name = obs_property_name(prop);
 	double val = obs_data_get_double(settings, name);
-	QDoubleSpinBox *spin = new QDoubleSpinBox();
+	DoubleSpinBoxIgnoreScroll *spin =
+		new DoubleSpinBoxIgnoreScroll();
 
 	if (!obs_property_enabled(prop))
 		spin->setEnabled(false);
@@ -1511,8 +1512,8 @@ void OBSPropertiesView::AddProperty(obs_property_t *property,
 				' /></html>";
 
 			label->setText(lStr.arg(label->text(), file));
-			label->setToolTip(
-				obs_property_long_description(property));
+			label->setToolTip(FormatSettingsHelpTooltip(
+				obs_property_long_description(property)));
 		} else if (type == OBS_PROPERTY_BOOL) {
 
 			QString bStr = "<html> <img src='%1' style=' \
@@ -1530,13 +1531,13 @@ void OBSPropertiesView::AddProperty(obs_property_t *property,
 
 			QCheckBox *check = qobject_cast<QCheckBox *>(widget);
 			check->setText(desc);
-			check->setToolTip(
-				obs_property_long_description(property));
+			check->setToolTip(FormatSettingsHelpTooltip(
+				obs_property_long_description(property)));
 
 			QLabel *help = new QLabel(check);
 			help->setText(bStr.arg(file));
-			help->setToolTip(
-				obs_property_long_description(property));
+			help->setToolTip(FormatSettingsHelpTooltip(
+				obs_property_long_description(property)));
 
 			boxLayout->addWidget(check);
 			boxLayout->addWidget(help);

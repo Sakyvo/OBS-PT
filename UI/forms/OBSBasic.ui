@@ -1238,7 +1238,7 @@
            </widget>
           </item>
           <item>
-           <widget class="QSpinBox" name="transitionDuration">
+           <widget class="SpinBoxIgnoreScroll" name="transitionDuration">
             <property name="accessibleName">
              <string>Basic.TransitionDuration</string>
             </property>
@@ -2118,6 +2118,11 @@
   </action>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>SpinBoxIgnoreScroll</class>
+   <extends>QSpinBox</extends>
+   <header>spinbox-ignorewheel.hpp</header>
+  </customwidget>
   <customwidget>
    <class>OBSBasicPreview</class>
    <extends>QWidget</extends>

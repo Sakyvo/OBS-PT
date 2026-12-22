@@ -30,6 +30,7 @@ extern "C" {
  *
  * 0 = migration pending; >= 1 = already applied. */
 #define OBSPT_INSTALLER_MIGRATION_VERSION 1
+#define OBSPT_VIDEO_COLOR_MIGRATION_VERSION 1
 
 /* Declared-repair decision model.
  *
@@ -80,6 +81,7 @@ int obspt_streaming_bitrate_kbps(void);
  * missing key read as 0. A version at or above the current one (including
  * a downgrade marker written by a newer installer) never migrates. */
 bool obspt_installer_migration_needed(int stored_version);
+bool obspt_video_color_migration_needed(int stored_version);
 
 #ifdef __cplusplus
 }

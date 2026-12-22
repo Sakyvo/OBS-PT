@@ -47,6 +47,8 @@ bool obs_display_init(struct obs_display *display,
 	}
 
 	display->enabled = true;
+	display->preview_demand = false;
+	display->preview_interval_ns = 0;
 	return true;
 }
 
@@ -187,8 +189,9 @@ void render_display(struct obs_display *display)
 {
 	uint32_t cx, cy;
 	bool size_changed;
+	bool enabled;
 
-	if (!display || !display->enabled)
+	if (!display)
 		return;
 
 	GS_DEBUG_MARKER_BEGIN(GS_DEBUG_COLOR_DISPLAY, "obs_display");
@@ -196,6 +199,13 @@ void render_display(struct obs_display *display)
 	/* -------------------------------------------- */
 
 	pthread_mutex_lock(&display->draw_info_mutex);
+
+	enabled = display->enabled;
+	if (!enabled) {
+		pthread_mutex_unlock(&display->draw_info_mutex);
+		GS_DEBUG_MARKER_END();
+		return;
+	}
 
 	cx = display->cx;
 	cy = display->cy;
@@ -230,13 +240,31 @@ void render_display(struct obs_display *display)
 
 void obs_display_set_enabled(obs_display_t *display, bool enable)
 {
-	if (display)
-		display->enabled = enable;
+	if (!display)
+		return;
+
+	pthread_mutex_lock(&display->draw_info_mutex);
+	display->enabled = enable;
+	if (!enable)
+		display->preview_demand = false;
+	pthread_mutex_unlock(&display->draw_info_mutex);
 }
 
 bool obs_display_enabled(obs_display_t *display)
 {
 	return display ? display->enabled : false;
+}
+
+void obs_display_set_preview_demand(obs_display_t *display, bool visible,
+					    uint64_t interval_ns)
+{
+	if (!display)
+		return;
+
+	pthread_mutex_lock(&display->draw_info_mutex);
+	display->preview_demand = visible;
+	display->preview_interval_ns = interval_ns;
+	pthread_mutex_unlock(&display->draw_info_mutex);
 }
 
 void obs_display_set_background_color(obs_display_t *display, uint32_t color)

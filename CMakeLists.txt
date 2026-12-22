@@ -95,6 +95,8 @@ elseif(DEFINED BETA)
 	list(GET BETA_SPLIT 3 OBS_BETA)
 endif()
 
+include(cmake/ObsptBuildIdentity.cmake)
+
 # Binary Versioning for Windows
 if(WIN32)
 	string(REPLACE "-" ";" UI_VERSION_SPLIT ${OBS_VERSION})
@@ -106,6 +108,7 @@ if(WIN32)
 	set(OBS_COMPANY_NAME "OBS")
 	set(OBS_PRODUCT_NAME "OBS-PT")
 	set(OBS_COMMENTS "Free and open source software for video recording and live streaming")
+	set(OBS_FILE_VERSION "${OBS_BUILD_VERSION}")
 	set(OBS_LEGAL_COPYRIGHT "(C) Hugh Bailey")
 	set(MODULE_DESCRIPTION "OBS Studio")
 	configure_file(UI/obs.rc.in ${PROJECT_BINARY_DIR}/obs.rc)

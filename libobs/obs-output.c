@@ -2303,6 +2303,7 @@ static void *end_data_capture_thread(void *data)
 		obs_output_cleanup_delay(output);
 
 	do_output_signal(output, "deactivate");
+
 	os_atomic_set_bool(&output->active, false);
 	os_event_signal(output->stopping_event);
 	os_atomic_set_bool(&output->end_data_capture_thread_active, false);

@@ -9,6 +9,7 @@
 #include "obs-app.hpp"
 #include "adv-audio-control.hpp"
 #include "window-basic-main.hpp"
+#include "spinbox-ignorewheel.hpp"
 
 #ifndef NSEC_PER_MSEC
 #define NSEC_PER_MSEC 1000000
@@ -37,13 +38,13 @@ OBSAdvAudioCtrl::OBSAdvAudioCtrl(QGridLayout *, obs_source_t *source_)
 	nameLabel = new QLabel();
 	active = new QLabel();
 	stackedWidget = new QStackedWidget();
-	volume = new QDoubleSpinBox();
-	percent = new QSpinBox();
+	volume = new DoubleSpinBoxIgnoreScroll();
+	percent = new SpinBoxIgnoreScroll();
 	forceMono = new QCheckBox();
 	balance = new BalanceSlider();
 	if (obs_audio_monitoring_available())
 		monitoringType = new QComboBox();
-	syncOffset = new QSpinBox();
+	syncOffset = new SpinBoxIgnoreScroll();
 	mixer1 = new QCheckBox();
 	mixer2 = new QCheckBox();
 	mixer3 = new QCheckBox();

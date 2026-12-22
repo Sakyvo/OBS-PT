@@ -3,8 +3,23 @@ ManifestDPIAware true
 
 !define APP_NAME "OBS-PT"
 !define APP_VERSION "1.3.0"
+!define BUILD_IDENTIFIER "+16"
+!ifndef BUILD_MODE
+!define BUILD_MODE "candidate"
+!endif
+!if "${BUILD_MODE}" == "public-release"
+!define BUILD_VERSION "${APP_VERSION}"
+!else if "${BUILD_MODE}" == "candidate"
+!define BUILD_VERSION "${APP_VERSION}${BUILD_IDENTIFIER}"
+!else
+!error "BUILD_MODE must be candidate or public-release"
+!endif
+!searchparse /file "..\..\.target\CMakeCache.txt" "OBSPT_BUILD_MODE:STRING=" CACHED_BUILD_MODE
+!if "${CACHED_BUILD_MODE}" != "${BUILD_MODE}"
+!error "NSIS BUILD_MODE differs from CMake OBSPT_BUILD_MODE"
+!endif
 !define COMPANY_NAME "OBS-PT"
-!define INSTALLER_NAME "OBS-PT-${APP_VERSION}-Installer.exe"
+!define INSTALLER_NAME "OBS-PT-${BUILD_VERSION}-Installer.exe"
 !define SOURCE_DIR "..\..\.target\_pkg\OBS-PT"
 ; Packaging guard: both virtual-camera module architectures must be staged.
 ; The Win32 lane is a separate manual build, so it is easy to refresh
@@ -37,12 +52,12 @@ ManifestDPIAware true
 !define MIGRATION_PENDING "0"
 !define MIGRATION_DONE "1"
 
-Name "${APP_NAME} ${APP_VERSION}"
-OutFile "..\..\.target\.distribution\installer\${INSTALLER_NAME}"
+Name "${APP_NAME} ${BUILD_VERSION}"
+OutFile "..\..\!delivery\installer\${INSTALLER_NAME}"
 VIProductVersion "${APP_VERSION}.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${APP_VERSION}"
-VIAddVersionKey /LANG=1033 "FileVersion" "${APP_VERSION}"
+VIAddVersionKey /LANG=1033 "FileVersion" "${BUILD_VERSION}"
 VIAddVersionKey /LANG=1033 "FileDescription" "OBS-PT Installer"
 VIAddVersionKey /LANG=1033 "CompanyName" "${COMPANY_NAME}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (C) 2026 Sakyvo"
@@ -67,6 +82,7 @@ Var ForceResetBacked
 Var ForceResetCheckboxHwnd
 Var VcamLocked
 Var MigrationValue
+Var VideoColorMigrationValue
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "..\..\cmake\winrc\obs-studio.ico"
@@ -96,14 +112,14 @@ LangString OBSPT_Launch ${LANG_ENGLISH} "Launch OBS-PT"
 LangString OBSPT_Launch ${LANG_SIMPCHINESE} "启动 OBS-PT"
 LangString OBSPT_ResetTitle ${LANG_ENGLISH} "Reset Configuration"
 LangString OBSPT_ResetTitle ${LANG_SIMPCHINESE} "重置配置"
-LangString OBSPT_ResetSub ${LANG_ENGLISH} "OBS-PT ${APP_VERSION} requires the new unified audio configuration."
-LangString OBSPT_ResetSub ${LANG_SIMPCHINESE} "OBS-PT ${APP_VERSION} 需要新的统一音频配置。"
+LangString OBSPT_ResetSub ${LANG_ENGLISH} "OBS-PT ${BUILD_VERSION} requires the new unified audio configuration."
+LangString OBSPT_ResetSub ${LANG_SIMPCHINESE} "OBS-PT ${BUILD_VERSION} 需要新的统一音频配置。"
 LangString OBSPT_ResetBody1 ${LANG_ENGLISH} "Setup will replace the portable obs-studio configuration with the packaged defaults. This reset is required because the unified Audio and Routing model is not compatible with the previous source layout."
 LangString OBSPT_ResetBody1 ${LANG_SIMPCHINESE} "安装程序将用打包的默认配置替换 portable obs-studio 配置。此重置是必需的，因为统一的音频与路由模型与之前的来源结构不兼容。"
 LangString OBSPT_ResetBody2 ${LANG_ENGLISH} "Setup preserves only stream settings, recording paths, hotkeys, and replay buffer settings. Scenes, sources, audio routing, dock layout, video, audio, and recording encoder settings use the new defaults."
 LangString OBSPT_ResetBody2 ${LANG_SIMPCHINESE} "安装程序仅保留串流设置、录制路径、热键和回放缓存设置。场景、来源、音频路由、停靠布局、视频、音频和录制编码器设置使用新的默认值。"
-LangString OBSPT_ConfirmOverwriteMsg ${LANG_ENGLISH} "OBS-PT ${APP_VERSION} must replace the existing portable configuration.$\r$\n$\r$\nSetup preserves stream settings, recording paths, hotkeys, and replay buffer settings only.$\r$\n$\r$\nContinue?"
-LangString OBSPT_ConfirmOverwriteMsg ${LANG_SIMPCHINESE} "OBS-PT ${APP_VERSION} 必须替换现有的 portable 配置。$\r$\n$\r$\n安装程序仅保留串流设置、录制路径、热键和回放缓存设置。$\r$\n$\r$\n是否继续?"
+LangString OBSPT_ConfirmOverwriteMsg ${LANG_ENGLISH} "OBS-PT ${BUILD_VERSION} must replace the existing portable configuration.$\r$\n$\r$\nSetup preserves stream settings, recording paths, hotkeys, and replay buffer settings only.$\r$\n$\r$\nContinue?"
+LangString OBSPT_ConfirmOverwriteMsg ${LANG_SIMPCHINESE} "OBS-PT ${BUILD_VERSION} 必须替换现有的 portable 配置。$\r$\n$\r$\n安装程序仅保留串流设置、录制路径、热键和回放缓存设置。$\r$\n$\r$\n是否继续?"
 LangString OBSPT_OBSRunningMsg ${LANG_ENGLISH} "OBS-PT is still running.$\r$\n$\r$\nClose OBS-PT normally before continuing setup. Setup has not installed or replaced any files."
 LangString OBSPT_OBSRunningMsg ${LANG_SIMPCHINESE} "OBS-PT 仍在运行。$\r$\n$\r$\n请先正常关闭 OBS-PT 再继续。安装程序尚未安装或替换任何文件。"
 LangString OBSPT_OBSRunningUnknownMsg ${LANG_ENGLISH} "Setup could not determine whether OBS-PT is running.$\r$\n$\r$\nSetup will not install or replace any files. Click Retry to check again, or Cancel to exit."
@@ -479,9 +495,11 @@ FunctionEnd
 ; rewritten below.
 Function MarkInstallerMigration
 	StrCpy $MigrationValue "${MIGRATION_DONE}"
+	StrCpy $VideoColorMigrationValue "${MIGRATION_DONE}"
 
 	ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "DisplayVersion"
 	${If} $0 != ""
+		StrCpy $VideoColorMigrationValue "${MIGRATION_PENDING}"
 		; VersionCompare yields 2 when the second operand is newer.
 		${VersionCompare} $0 "${MIGRATION_RELEASE}" $1
 		${If} $1 == 2
@@ -495,7 +513,7 @@ Function MarkInstallerMigration
 	; 528-character DockState byte for byte, which NSIS cannot do safely.
 	InitPluginsDir
 	File /oname=$PLUGINSDIR\obspt-mark-installer-migration.ps1 "obspt-mark-installer-migration.ps1"
-	nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\obspt-mark-installer-migration.ps1" -IniPath "$INSTDIR\obs-studio\global.ini" -Value $MigrationValue'
+	nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\obspt-mark-installer-migration.ps1" -IniPath "$INSTDIR\obs-studio\global.ini" -Value $MigrationValue -VideoColorValue $VideoColorMigrationValue'
 	Pop $0
 	${If} $0 != 0
 		; Never fatal: the marker only decides whether one default

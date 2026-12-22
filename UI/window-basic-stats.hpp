@@ -8,31 +8,32 @@
 #include <QTimer>
 #include <QLabel>
 #include <QList>
+#include "obspt-gpu-engine-sampler.hpp"
 
 class QGridLayout;
 class QCloseEvent;
+class QSplitter;
 
 class OBSBasicStats : public QWidget {
 	Q_OBJECT
 
 	QLabel *fps = nullptr;
+	QLabel *outputFps = nullptr;
 	QLabel *cpuUsage = nullptr;
+	QLabel *gpuUsage = nullptr;
 	QLabel *hddSpace = nullptr;
-	QLabel *recordTimeLeft = nullptr;
 	QLabel *memUsage = nullptr;
-
+	QLabel *fpsHelp = nullptr;
 	QLabel *renderTime = nullptr;
 	QLabel *skippedFrames = nullptr;
 	QLabel *missedFrames = nullptr;
-
 	QGridLayout *outputLayout = nullptr;
+	QSplitter *statsSplitter = nullptr;
 
 	os_cpu_usage_info_t *cpu_info = nullptr;
 
 	QTimer timer;
-	QTimer recTimeLeft;
-	uint64_t num_bytes = 0;
-	std::vector<long double> bitrates;
+	OBSPTGpuEngineSampler gpuSampler;
 
 	struct OutputLabels {
 		QPointer<QLabel> name;
@@ -60,7 +61,6 @@ class OBSBasicStats : public QWidget {
 
 	virtual void closeEvent(QCloseEvent *event) override;
 
-	static void OBSFrontendEvent(enum obs_frontend_event event, void *ptr);
 
 public:
 	OBSBasicStats(QWidget *parent = nullptr, bool closable = true);
@@ -68,14 +68,9 @@ public:
 
 	static void InitializeValues();
 
-	void StartRecTimeLeft();
-	void ResetRecTimeLeft();
 
 private:
 	QPointer<QObject> shortcutFilter;
-
-private slots:
-	void RecordingTimeLeft();
 
 public slots:
 	void Reset();

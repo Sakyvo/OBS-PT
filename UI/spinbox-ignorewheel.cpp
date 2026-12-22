@@ -7,8 +7,16 @@ SpinBoxIgnoreScroll::SpinBoxIgnoreScroll(QWidget *parent) : QSpinBox(parent)
 
 void SpinBoxIgnoreScroll::wheelEvent(QWheelEvent *event)
 {
-	if (!hasFocus())
-		event->ignore();
-	else
-		QSpinBox::wheelEvent(event);
+	event->ignore();
+}
+
+DoubleSpinBoxIgnoreScroll::DoubleSpinBoxIgnoreScroll(QWidget *parent)
+	: QDoubleSpinBox(parent)
+{
+	setFocusPolicy(Qt::StrongFocus);
+}
+
+void DoubleSpinBoxIgnoreScroll::wheelEvent(QWheelEvent *event)
+{
+	event->ignore();
 }

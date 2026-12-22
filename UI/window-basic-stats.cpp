@@ -11,33 +11,16 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGridLayout>
+#include <QSplitter>
 #include <QScreen>
+#include <QDir>
+#include <QSizePolicy>
+#include <QHBoxLayout>
+#include <QToolButton>
 
 #include <string>
 
 #define TIMER_INTERVAL 2000
-#define REC_TIME_LEFT_INTERVAL 30000
-
-void OBSBasicStats::OBSFrontendEvent(enum obs_frontend_event event, void *ptr)
-{
-	OBSBasicStats *stats = reinterpret_cast<OBSBasicStats *>(ptr);
-
-	switch ((int)event) {
-	case OBS_FRONTEND_EVENT_RECORDING_STARTED:
-		stats->StartRecTimeLeft();
-		break;
-	case OBS_FRONTEND_EVENT_RECORDING_STOPPED:
-		stats->ResetRecTimeLeft();
-		break;
-	}
-}
-
-static QString MakeTimeLeftText(int hours, int minutes)
-{
-	return QString::asprintf("%d %s, %d %s", hours,
-				 QT_TO_UTF8(QTStr("Hours")), minutes,
-				 QT_TO_UTF8(QTStr("Minutes")));
-}
 
 static QString MakeMissedFramesText(uint32_t total_lagged,
 				    uint32_t total_rendered, long double num)
@@ -51,21 +34,41 @@ static QString MakeMissedFramesText(uint32_t total_lagged,
 OBSBasicStats::OBSBasicStats(QWidget *parent, bool closeable)
 	: QWidget(parent),
 	  cpu_info(os_cpu_usage_info_start()),
-	  timer(this),
-	  recTimeLeft(this)
+	  timer(this)
 {
 	QVBoxLayout *mainLayout = new QVBoxLayout();
-	QGridLayout *topLayout = new QGridLayout();
+	QWidget *metricsWidget = new QWidget(this);
+	QHBoxLayout *topContainerLayout = new QHBoxLayout(metricsWidget);
+	topContainerLayout->setContentsMargins(0, 0, 0, 0);
+	QWidget *leftStatsPanel = new QWidget(this);
+	QWidget *rightStatsPanel = new QWidget(this);
+	QVBoxLayout *leftPanelLayout = new QVBoxLayout(leftStatsPanel);
+	QVBoxLayout *rightPanelLayout = new QVBoxLayout(rightStatsPanel);
+	QGridLayout *leftStatsLayout = new QGridLayout();
+	QGridLayout *rightStatsLayout = new QGridLayout();
 	outputLayout = new QGridLayout();
 
-	bitrates.reserve(REC_TIME_LEFT_INTERVAL / TIMER_INTERVAL);
+	leftStatsPanel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+	rightStatsPanel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+	leftPanelLayout->setContentsMargins(0, 0, 0, 0);
+	rightPanelLayout->setContentsMargins(0, 0, 0, 0);
+	leftStatsLayout->setContentsMargins(0, 0, 0, 0);
+	rightStatsLayout->setContentsMargins(0, 0, 0, 0);
+	leftPanelLayout->addLayout(leftStatsLayout);
+	leftPanelLayout->addStretch(1);
+	rightPanelLayout->addLayout(rightStatsLayout);
+	rightPanelLayout->addStretch(1);
+	topContainerLayout->addWidget(leftStatsPanel, 1);
+	topContainerLayout->addWidget(rightStatsPanel, 1);
 
 	int row = 0;
 
 	auto newStatBare = [&](QString name, QWidget *label, int col) {
 		QLabel *typeLabel = new QLabel(name, this);
-		topLayout->addWidget(typeLabel, row, col);
-		topLayout->addWidget(label, row++, col + 1);
+		QGridLayout *layout = col == 0 ? leftStatsLayout : rightStatsLayout;
+		const int gridRow = row++;
+		layout->addWidget(typeLabel, gridRow, 0);
+		layout->addWidget(label, gridRow, 1);
 	};
 
 	auto newStat = [&](const char *strLoc, QWidget *label, int col) {
@@ -77,21 +80,21 @@ OBSBasicStats::OBSBasicStats(QWidget *parent, bool closeable)
 	/* --------------------------------------------- */
 
 	cpuUsage = new QLabel(this);
+	gpuUsage = new QLabel(this);
 	hddSpace = new QLabel(this);
-	recordTimeLeft = new QLabel(this);
 	memUsage = new QLabel(this);
 
-	QString str = MakeTimeLeftText(99999, 59);
-	int textWidth = recordTimeLeft->fontMetrics().boundingRect(str).width();
-	recordTimeLeft->setMinimumWidth(textWidth);
-
 	newStat("CPUUsage", cpuUsage, 0);
+	newStat("GPUUsage", gpuUsage, 0);
 	newStat("HDDSpaceAvailable", hddSpace, 0);
-	newStat("DiskFullIn", recordTimeLeft, 0);
 	newStat("MemoryUsage", memUsage, 0);
 
 	fps = new QLabel(this);
+	outputFps = new QLabel(this);
+	fpsHelp = new QLabel(this);
 	renderTime = new QLabel(this);
+	QString str;
+	int textWidth = 0;
 	skippedFrames = new QLabel(this);
 	missedFrames = new QLabel(this);
 
@@ -101,10 +104,27 @@ OBSBasicStats::OBSBasicStats(QWidget *parent, bool closeable)
 
 	row = 0;
 
-	newStatBare("FPS", fps, 2);
+	QWidget *fpsValue = new QWidget(this);
+	QHBoxLayout *fpsLayout = new QHBoxLayout(fpsValue);
+	fpsLayout->setContentsMargins(0, 0, 0, 0);
+	fpsLayout->setSpacing(4);
+	fpsLayout->addWidget(fps);
+	fpsLayout->addWidget(new QLabel(QStringLiteral("/"), fpsValue));
+	fpsLayout->addWidget(outputFps);
+	fpsHelp->setText(QStringLiteral("?"));
+	fpsHelp->setAlignment(Qt::AlignCenter);
+	fpsHelp->setFixedSize(14, 14);
+	fpsHelp->setStyleSheet(QStringLiteral("border: 1px solid palette(mid); border-radius: 7px; font-size: 10px;"));
+	fpsHelp->setAccessibleName(QTStr("Basic.Stats.FPSHelp"));
+	fpsHelp->setToolTip(FormatSettingsHelpTooltip(
+		QTStr("Basic.Stats.FPSHelp").toUtf8().constData()));
+	fpsLayout->addWidget(fpsHelp);
+	fpsLayout->addStretch();
+	newStatBare(QTStr("Basic.Stats.FPS"), fpsValue, 2);
 	newStat("AverageTimeToRender", renderTime, 2);
 	newStat("MissedFrames", missedFrames, 2);
 	newStat("SkippedFrames", skippedFrames, 2);
+	row = 0;
 
 	/* --------------------------------------------- */
 	QPushButton *closeButton = nullptr;
@@ -152,8 +172,15 @@ OBSBasicStats::OBSBasicStats(QWidget *parent, bool closeable)
 
 	/* --------------------------------------------- */
 
-	mainLayout->addLayout(topLayout);
-	mainLayout->addWidget(scrollArea);
+	statsSplitter = new QSplitter(Qt::Vertical, this);
+	statsSplitter->setChildrenCollapsible(false);
+	statsSplitter->addWidget(metricsWidget);
+	statsSplitter->addWidget(scrollArea);
+	statsSplitter->setStretchFactor(0, 1);
+	statsSplitter->setStretchFactor(1, 1);
+	statsSplitter->setSizes(QList<int>{1, 1});
+
+	mainLayout->addWidget(statsSplitter, 1);
 	mainLayout->addLayout(buttonLayout);
 	setLayout(mainLayout);
 
@@ -189,10 +216,6 @@ OBSBasicStats::OBSBasicStats(QWidget *parent, bool closeable)
 
 	Update();
 
-	QObject::connect(&recTimeLeft, &QTimer::timeout, this,
-			 &OBSBasicStats::RecordingTimeLeft);
-	recTimeLeft.setInterval(REC_TIME_LEFT_INTERVAL);
-
 	OBSBasic *main = reinterpret_cast<OBSBasic *>(App()->GetMainWindow());
 
 	const char *geometry =
@@ -212,10 +235,17 @@ OBSBasicStats::OBSBasicStats(QWidget *parent, bool closeable)
 		}
 	}
 
-	obs_frontend_add_event_callback(OBSFrontendEvent, this);
-
-	if (obs_frontend_recording_active())
-		StartRecTimeLeft();
+	const char *splitterState =
+		config_get_string(main->Config(), "Stats", "vsplitter");
+	bool restoredSplitter = false;
+	if (splitterState != NULL) {
+		QByteArray byteArray =
+			QByteArray::fromBase64(QByteArray(splitterState));
+		restoredSplitter = !byteArray.isEmpty() &&
+				   statsSplitter->restoreState(byteArray);
+	}
+	if (!restoredSplitter)
+		statsSplitter->setSizes(QList<int>{1, 1});
 }
 
 void OBSBasicStats::closeEvent(QCloseEvent *event)
@@ -224,6 +254,8 @@ void OBSBasicStats::closeEvent(QCloseEvent *event)
 	if (isVisible()) {
 		config_set_string(main->Config(), "Stats", "geometry",
 				  saveGeometry().toBase64().constData());
+		config_set_string(main->Config(), "Stats", "vsplitter",
+				  statsSplitter->saveState().toBase64().constData());
 		config_save_safe(main->Config(), "tmp", nullptr);
 	}
 
@@ -232,8 +264,6 @@ void OBSBasicStats::closeEvent(QCloseEvent *event)
 
 OBSBasicStats::~OBSBasicStats()
 {
-	obs_frontend_remove_event_callback(OBSFrontendEvent, this);
-
 	delete shortcutFilter;
 	os_cpu_usage_info_destroy(cpu_info);
 }
@@ -285,26 +315,28 @@ void OBSBasicStats::Update()
 	/* TODO: Un-hardcode */
 
 	struct obs_video_info ovi = {};
-	obs_get_video_info(&ovi);
+	const bool videoInfoAvailable = obs_get_video_info(&ovi);
 
 	OBSOutputAutoRelease strOutput = obs_frontend_get_streaming_output();
 	OBSOutputAutoRelease recOutput = obs_frontend_get_recording_output();
-
-	if (!strOutput && !recOutput)
-		return;
-
+	QString str;
 	/* ------------------------------------------- */
 	/* general usage                               */
 
 	double curFPS = obs_get_active_fps();
-	double obsFPS = (double)ovi.fps_num / (double)ovi.fps_den;
+	const bool outputFpsAvailable = videoInfoAvailable && ovi.fps_den != 0;
+	double obsFPS = outputFpsAvailable
+			? (double)ovi.fps_num / (double)ovi.fps_den
+			: 0.0;
 
-	QString str = QString::number(curFPS, 'f', 2);
-	fps->setText(str);
+	fps->setText(QString::number(curFPS, 'f', 2));
+	outputFps->setText(outputFpsAvailable
+				   ? QString::number(obsFPS, 'f', 2)
+				   : QStringLiteral("--"));
 
-	if (curFPS < (obsFPS * 0.8))
+	if (outputFpsAvailable && curFPS < (obsFPS * 0.8))
 		setThemeID(fps, "error");
-	else if (curFPS < (obsFPS * 0.95))
+	else if (outputFpsAvailable && curFPS < (obsFPS * 0.95))
 		setThemeID(fps, "warning");
 	else
 		setThemeID(fps, "");
@@ -315,14 +347,23 @@ void OBSBasicStats::Update()
 	str = QString::number(usage, 'g', 2) + QStringLiteral("%");
 	cpuUsage->setText(str);
 
+	double gpuPercent = 0.0;
+	gpuUsage->setText(gpuSampler.Sample(gpuPercent)
+				  ? QString::number(gpuPercent, 'f', 1) +
+				    QStringLiteral("%")
+				  : QStringLiteral("--"));
+
 	/* ------------------ */
 
 	const char *path = main->GetCurrentOutputPath();
+	const QByteArray fallbackPath = QDir::currentPath().toUtf8();
+	if (!path || !*path)
+		path = fallbackPath.constData();
 
 #define MBYTE (1024ULL * 1024ULL)
 #define GBYTE (1024ULL * 1024ULL * 1024ULL)
 #define TBYTE (1024ULL * 1024ULL * 1024ULL * 1024ULL)
-	num_bytes = os_get_free_disk_space(path);
+	const uint64_t num_bytes = os_get_free_disk_space(path);
 	QString abrv = QStringLiteral(" MB");
 	long double num;
 
@@ -359,22 +400,29 @@ void OBSBasicStats::Update()
 	str = QString::number(num, 'f', 1) + QStringLiteral(" ms");
 	renderTime->setText(str);
 
-	long double fpsFrameTime =
-		(long double)ovi.fps_den * 1000.0l / (long double)ovi.fps_num;
-
-	if (num > fpsFrameTime)
-		setThemeID(renderTime, "error");
-	else if (num > fpsFrameTime * 0.75l)
-		setThemeID(renderTime, "warning");
-	else
+	if (outputFpsAvailable && ovi.fps_num != 0) {
+		long double fpsFrameTime = (long double)ovi.fps_den * 1000.0l /
+					   (long double)ovi.fps_num;
+		if (num > fpsFrameTime)
+			setThemeID(renderTime, "error");
+		else if (num > fpsFrameTime * 0.75l)
+			setThemeID(renderTime, "warning");
+		else
+			setThemeID(renderTime, "");
+	} else {
 		setThemeID(renderTime, "");
+	}
 
 	/* ------------------ */
 
 	video_t *video = obs_get_video();
-	uint32_t total_encoded = video_output_get_total_frames(video);
-	uint32_t total_skipped = video_output_get_skipped_frames(video);
+	uint32_t total_encoded = video ? video_output_get_total_frames(video) : 0;
+	uint32_t total_skipped = video ? video_output_get_skipped_frames(video) : 0;
 
+	if (!video) {
+		first_encoded = 0;
+		first_skipped = 0;
+	}
 	if (total_encoded < first_encoded || total_skipped < first_skipped) {
 		first_encoded = total_encoded;
 		first_skipped = total_skipped;
@@ -432,48 +480,6 @@ void OBSBasicStats::Update()
 
 	outputLabels[0].Update(strOutput, false);
 	outputLabels[1].Update(recOutput, true);
-
-	if (obs_output_active(recOutput)) {
-		long double kbps = outputLabels[1].kbps;
-		bitrates.push_back(kbps);
-	}
-}
-
-void OBSBasicStats::StartRecTimeLeft()
-{
-	if (recTimeLeft.isActive())
-		ResetRecTimeLeft();
-
-	recordTimeLeft->setText(QTStr("Calculating"));
-	recTimeLeft.start();
-}
-
-void OBSBasicStats::ResetRecTimeLeft()
-{
-	if (recTimeLeft.isActive()) {
-		bitrates.clear();
-		recTimeLeft.stop();
-		recordTimeLeft->setText(QTStr(""));
-	}
-}
-
-void OBSBasicStats::RecordingTimeLeft()
-{
-	long double averageBitrate =
-		accumulate(bitrates.begin(), bitrates.end(), 0.0) /
-		(long double)bitrates.size();
-	long double bytesPerSec = (averageBitrate / 8.0l) * 1000.0l;
-	long double secondsUntilFull = (long double)num_bytes / bytesPerSec;
-
-	bitrates.clear();
-
-	int totalMinutes = (int)secondsUntilFull / 60;
-	int minutes = totalMinutes % 60;
-	int hours = totalMinutes / 60;
-
-	QString text = MakeTimeLeftText(hours, minutes);
-	recordTimeLeft->setText(text);
-	recordTimeLeft->setMinimumWidth(recordTimeLeft->width());
 }
 
 void OBSBasicStats::Reset()

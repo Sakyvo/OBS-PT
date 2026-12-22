@@ -77,9 +77,15 @@ int main()
 	CHECK(obspt_installer_migration_needed(-1),
 	      "a negative marker needs the replacement");
 	CHECK(!obspt_installer_migration_needed(1),
-	      "a current marker does not re-run the replacement");
+	      "the installer replacement marker is already applied");
 	CHECK(!obspt_installer_migration_needed(2),
-	      "a newer marker (downgrade) does not run the replacement");
+	      "a newer installer marker does not re-run the replacement");
+	CHECK(obspt_video_color_migration_needed(0),
+	      "a missing video-color marker needs migration");
+	CHECK(!obspt_video_color_migration_needed(1),
+	      "the video-color migration marker is current");
+	CHECK(!obspt_video_color_migration_needed(2),
+	      "a newer video-color marker does not re-run migration");
 
 	printf("[legacy AMD id migration]\n");
 	CHECK(obspt_amf_id_is_legacy("amd_amf_h264"),

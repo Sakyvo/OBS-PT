@@ -10,7 +10,7 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "OBS"
       VALUE "FileDescription", "OBS-PT"
-      VALUE "FileVersion", "${UI_VERSION}"
+      VALUE "FileVersion", "${OBS_FILE_VERSION}"
       VALUE "InternalName", "OBS-PT"
       VALUE "OriginalFilename", "OBS-PT"
       VALUE "ProductName", "OBS-PT"
